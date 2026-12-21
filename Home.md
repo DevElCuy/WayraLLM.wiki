@@ -11,7 +11,11 @@ Welcome to the official technical wiki for **WayraLLM**.
 1. [Home](Home) — Mission, Hardware Bounds, and Core Engineering Principles
 2. [Architecture & Fork Heritage](Architecture-and-Fork-Heritage) — From sequential disk-streaming to active expert slot caching and compiled native kernels
 3. [Model Zoo & Recent Additions](Model-Zoo-and-Recent-Additions) — Qualified model architectures (Muse Glimmer 1.5, Qwen4-35B-A3B, OLMoE, Phi-3.5-MoE) and using the Git commit log as the living registry
-4. [Comparative Benchmarks](Benchmarks-and-Comparative-Analysis) — Rigorous head-to-head empirical results vs. AirLLM, llama.cpp, and ocak on RX 6400 (4 GB) + Ryzen 5 3600
+4. [Comparative Benchmarks Dashboard](Benchmarks-and-Comparative-Analysis) — Empirical performance matrix vs. AirLLM, llama.cpp, and ocak on RX 6400 (4 GB) + Ryzen 5 3600
+   * [OLMoE-1B-7B Benchmark Deep Dive](Benchmarks-OLMoE-1B-7B) — Active slot caching and NF4 projection tuning
+   * [Muse Glimmer 1.5 30B Benchmark Deep Dive](Benchmarks-Muse-Glimmer-30B) — Breaking DDR4 bandwidth ceilings with DFlash-2 block diffusion
+   * [Phi-3.5-MoE-42B Benchmark Deep Dive](Benchmarks-Phi-3.5-MoE-42B) — Running 42B MoE stably on 16 GB RAM consumer PCs
+   * [Qwen4-35B-A3B Benchmark Deep Dive](Benchmarks-Qwen4-35B-A3B) — In-VRAM MTP speculative drafting on 4 GB GPUs
 5. [Serving & Speculative Engines](Serving-and-Speculative-Engines) — DFlash-2 block diffusion drafting, copy-span verification, MTP, and OpenAI-compatible server
 
 ---
