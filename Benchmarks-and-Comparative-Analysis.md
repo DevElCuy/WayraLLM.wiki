@@ -68,8 +68,8 @@ On entry-level consumer hardware (**AMD Radeon RX 6400 4 GB VRAM + Ryzen 5 3600 
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **AirLLM (Upstream)** | Default PyTorch Streaming | **0.2 tok/s** | 1,850 MiB | 24.0 GiB | 🟡 Capped by 4.88 s/token `clean_memory()` stall |
 | **llama.cpp** | `Q4_K_M` GGUF | **1.8 tok/s** | 3,500 MiB | 26.0 GiB | 🔴 **CRASHES (Host OOM / Linux Swap Storm)** |
-| **WayraLLM** | `FastNF4Linear` (DMA-Streamed) | **1.84 tok/s** | **502 MiB** | **4.8 GiB** | 🟢 **RUNS STABLY (Fits 8–16 GB RAM PCs)** |
-| **WayraLLM** | **`FastNF4Linear` (In-VRAM Compute)** | **7.49 tok/s** | **502 MiB** | **4.8 GiB** | 🟢 **4.16× faster than llama.cpp**; only 502 MB VRAM |
+| **WayraLLM** | `FastNF4Linear` (DMA-Streamed) | **1.84 tok/s** | **502 MiB** | **4.8 GiB (675 MB/layer)** | 🟢 **RUNS STABLY (Fits 8–16 GB RAM PCs)** |
+| **WayraLLM** | **`FastNF4Linear` (In-VRAM Compute)** | **7.49 tok/s** | **502 MiB** | **4.8 GiB (675 MB/layer)** | 🟢 **4.16× faster than llama.cpp**; only 502 MB VRAM |
 
 > [!TIP]
 > 🔗 **[Read the Full Phi-3.5-MoE-42B Technical Deep Dive](Benchmarks-Phi-3.5-MoE-42B)** — Covers host bank compression (24 GiB ➔ 4.8 GiB) and DMA transfer acceleration.
@@ -79,13 +79,14 @@ On entry-level consumer hardware (**AMD Radeon RX 6400 4 GB VRAM + Ryzen 5 3600 
 ### 📊 Benchmark 4: Qwen4-35B-A3B — Speculative MTP on 4 GB GPUs
 *41 layers, 256 experts, top-8 routing (~3B active parameters), hybrid DeltaNet SSM + MoE.*
 
-| Engine | Speculative Configuration | Decode Speed | Peak VRAM | Free VRAM | Multi-Token Status on 4 GB Card |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **AirLLM (Upstream)** | Standard Streaming (No MTP) | **0.3 tok/s** | 2,200 MiB | — | 🟡 Unquantized sequential expert loads |
-| **llama.cpp** | Trunk with `-cmoe` (No MTP) | **21.0 tok/s** | 3,595 MiB | 485 MiB | 🟢 Stable baseline without drafter |
-| **llama.cpp** | Trunk + MTP Draft Model | *Crashed* | >4,080 MiB | 0 MiB | 🔴 **CRASHES (Device CUDA/ROCm OOM)** |
-| **WayraLLM** | `WayraQwen4SlotEngine` (No MTP) | **21.0 tok/s** | 3,210 MiB | 870 MiB | 🟢 Compact active slots (6.44 MB/layer) |
-| **WayraLLM** | **`WayraQwen4SlotEngine` + MTP Drafter** | **34.5 tok/s** | **3,514 MiB** | **565 MiB** | 🟢 **RUNS STABLY (1.64× faster than llama.cpp)** |
+| Engine | Speculative Configuration | Held-Out Paired Speed | Hot-Bank Peak Speed | Peak VRAM | Free VRAM | Multi-Token Status on 4 GB Card |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **AirLLM (Upstream)** | Standard Streaming (No MTP) | **0.3 tok/s** | **0.3 tok/s** | 2,200 MiB | — | 🟡 Unquantized sequential expert loads |
+| **llama.cpp** | Trunk with `-cmoe` (No MTP) | **21.0 tok/s** | **21.0 tok/s** | 3,595 MiB | 485 MiB | 🟢 Stable baseline without drafter |
+| **llama.cpp** | Trunk + Best CPU Cache (`-cmoed`) | **26.37 tok/s** | **26.37 tok/s** | 3,820 MiB | 260 MiB | 🟢 Best non-MTP tuning setup |
+| **llama.cpp** | Trunk + MTP Draft Model | *Crashed* | *Crashed* | >4,080 MiB | 0 MiB | 🔴 **CRASHES (Device CUDA/ROCm OOM)** |
+| **WayraLLM** | `WayraQwen4SlotEngine` (No MTP) | **21.0 tok/s** | **21.0 tok/s** | 3,210 MiB | 870 MiB | 🟢 Compact active slots (6.44 MB/layer) |
+| **WayraLLM** | **`WayraQwen4SlotEngine` + MTP Drafter** | **31.64 tok/s** | **34.5 tok/s** | **3,514 MiB** | **565 MiB** | 🟢 **RUNS STABLY (1.20× – 1.64× faster than llama.cpp)** |
 
 > [!TIP]
 > 🔗 **[Read the Full Qwen4-35B-A3B Technical Deep Dive](Benchmarks-Qwen4-35B-A3B)** — Details top-8 active slot compaction, VRAM safety margins, and server throughput.

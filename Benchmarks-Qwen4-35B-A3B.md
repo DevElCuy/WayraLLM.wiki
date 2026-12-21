@@ -31,14 +31,15 @@ On an entry-level 4 GB consumer GPU (AMD Radeon RX 6400 with 4,080 MiB VRAM), ex
 
 All benchmarks were captured on an **AMD Radeon RX 6400 (4,080 MiB VRAM)** + **AMD Ryzen 5 3600 (6C/12T)** + **31 GiB DDR4**:
 
-| Evaluation Metric | Upstream AirLLM | ocak (commit `68f84bd`) | llama.cpp (Trunk Only) | llama.cpp (+ MTP Drafter) | WayraLLM (`WayraQwen4SlotEngine` + MTP) |
+| Evaluation Metric | Upstream AirLLM | ocak (commit `68f84bd`) | llama.cpp (Trunk Only) | llama.cpp (Best Cache `-cmoed`) | WayraLLM (`WayraQwen4SlotEngine` + MTP) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Decode Throughput** | **0.3 tok/s** | *14% Slowdown* | **21.0 tok/s** | *Crashed* | **34.5 tok/s (1.64× faster)** |
-| **Step Latency** | ~3,300 ms | — | 47.6 ms | — | **28.9 ms** |
-| **Peak VRAM Allocated** | 2,200 MiB | — | 3,595 MiB | >4,080 MiB | **3,514 MiB** |
-| **Free VRAM Safety Margin** | 1,880 MiB | — | 485 MiB | **0 MiB (OOM)** | **565 MiB (Rock-solid)** |
+| **Held-Out Paired Speed (192 tok)** | **0.3 tok/s** | *14% Slowdown* | 21.0 tok/s | **26.37 tok/s** | **31.64 tok/s (1.200× vs. best)** |
+| **Hot-Bank Peak Decode Speed** | **0.3 tok/s** | — | 21.0 tok/s | 26.37 tok/s | **34.5 tok/s (1.64× vs. baseline)** |
+| **Step Latency** | ~3,300 ms | — | 47.6 ms | ~37.9 ms | **28.9 ms** |
+| **Peak VRAM Allocated** | 2,200 MiB | — | 3,595 MiB | 3,820 MiB | **3,514 MiB** |
+| **Free VRAM Safety Margin** | 1,880 MiB | — | 485 MiB | 260 MiB | **565 MiB (Rock-solid)** |
 | **Host RAM Footprint** | 18.0 GiB | — | 11.7 GiB | 11.7 GiB | **11.7 GiB** |
-| **Multi-Token MTP on 4 GB?** | 🔴 No | 🔴 No | 🔴 No | 🔴 **CRASHES (OOM)** | 🟢 **RUNS STABLY** |
+| **Multi-Token MTP on 4 GB?** | 🔴 No | 🔴 No | 🔴 No | 🔴 No | 🟢 **RUNS STABLY** |
 
 ---
 

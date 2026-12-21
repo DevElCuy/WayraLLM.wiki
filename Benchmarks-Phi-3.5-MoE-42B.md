@@ -33,7 +33,8 @@ All metrics captured on an **AMD Radeon RX 6400 (4,080 MiB VRAM)** + **AMD Ryzen
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Decode Throughput** | **0.2 tok/s** | *Unsupported* | **1.8 tok/s** | **1.84 tok/s** | **7.49 tok/s (4.16× faster)** |
 | **Peak VRAM Allocated** | 1,850 MiB | — | 3,500 MiB | **502 MiB** | **502 MiB** |
-| **Host RAM Bank** | 24.0 GiB | — | 26.0 GiB | **4.8 GiB (81% less RAM)** | **4.8 GiB** |
+| **Host RAM Bank (Active)** | 24.0 GiB | — | 26.0 GiB | **4.8 GiB (81% less RAM)** | **4.8 GiB** |
+| **Single-Layer DMA Staging** | 2,400 MiB | — | ~26 GiB mmap | **675 MiB per layer** | **675 MiB per layer** |
 | **16 GB RAM PC Status** | Unusable | — | 🔴 **CRASHES (Host OOM)** | 🟢 **RUNS STABLY** | 🟢 **RUNS STABLY** |
 | **8 GB RAM PC Status** | Crashes | — | 🔴 **CRASHES (Host OOM)** | 🟢 **RUNS STABLY** | 🟢 **RUNS STABLY** |
 | **PPL vs. BF16 Baseline** | +0.0% | — | Baseline | **+0.63% (Imperceptible)** | **+0.63%** |
