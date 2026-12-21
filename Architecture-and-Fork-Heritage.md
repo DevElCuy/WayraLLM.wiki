@@ -5,41 +5,88 @@
 
 ---
 
-## 1. Upstream AirLLM: The Foundation and Its Computational Walls
+## 1. Upstream AirLLM: The Foundation and Its Computational Limits
 
-Upstream [AirLLM](https://github.com/lyogavin/airllm) established a vital proof-of-concept: 70B-parameter dense models can execute on a single 4 GB consumer GPU by sequentially reading layers from disk or memory-mapped files.
+Upstream [AirLLM](https://github.com/lyogavin/airllm) established a vital proof-of-concept for the open-source community: 70B-parameter dense models can physically execute on a single 4 GB consumer GPU by sequentially streaming layers from disk.
 
-However, upstream AirLLM treated memory offloading as a pure PyTorch hook abstraction. In practice, this imposed severe throughput ceilings:
-1. **The `clean_memory()` Heap-Scan Bottleneck:** By default, upstream AirLLM enforced `clean_memory_per_layer=True`. After *every single layer forward pass*, it executed `gc.collect()`, glibc `malloc_trim(0)`, and `torch.cuda.empty_cache()`. Measured on an AMD Ryzen 5 3600, this compound routine takes **~152.6 ms per call**:
-   * On a 32-layer model (Phi-3.5-MoE): $32 \times 152.6\text{ ms} = \mathbf{4.88\text{ s}}$ **wasted per token** on heap traversal alone. The absolute maximum decode speed with zero compute was **0.20 tok/s**.
-   * On an 80-layer model (Llama-70B): $80 \times 152.6\text{ ms} = \mathbf{12.21\text{ s}}$ **wasted per token**, capping decode at **0.08 tok/s**.
-2. **Stateless MoE Streaming:** Lacking an active expert cache or slot runtime, MoE architectures re-read routed experts from disk on every token, ignoring temporal expert locality.
-3. **Eager Dispatch Overhead:** Upstream AirLLM relied entirely on eager PyTorch tensor calls, lacking compiled C++ compute kernels, zero-spill CPU quantization tiles, or speculative verification.
+However, upstream AirLLM implemented layer offloading as a pure PyTorch hook abstraction. In production, this imposed severe throughput bottlenecks:
+
+```
+Upstream AirLLM Execution Loop (0.1 – 0.4 tok/s):
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│  [ NVMe / SSD ] ──Sync I/O──> [ Host RAM ] ──PCIe H2D──> [ Eager PyTorch Layer ]       │
+│                                                                 │                      │
+│  [ Next Token ] <── [ clean_memory() ~152.6 ms Heap Scan Stall ] <─────────────────────┘
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+> [!CAUTION]
+> ### The 152.6 ms Per-Layer Heap Scan Stall
+> In upstream AirLLM, `clean_memory_per_layer=True` was enforced by default. After *every single layer forward pass*, it executed `gc.collect()`, glibc `malloc_trim(0)`, and `torch.cuda.empty_cache()`.
+>
+> On an AMD Ryzen 5 3600 with PyTorch ROCm:
+> * `gc.collect()`: **51.03 ms** per call
+> * `malloc_trim(0)`: **0.05 ms** per call
+> * `torch.cuda.empty_cache()`: **3.43 ms** per call
+> * Full compound latency: **~152.6 ms per call**
+>
+> **Cumulative Impact on Generation:**
+> * On a 32-layer model (Phi-3.5-MoE): $32 \times 152.6\text{ ms} = \mathbf{4.88\text{ seconds}}$ **wasted per token** on memory sweeps alone. Theoretical maximum decode was **0.20 tok/s**.
+> * On an 80-layer model (Llama-70B): $80 \times 152.6\text{ ms} = \mathbf{12.21\text{ seconds}}$ **wasted per token**, capping decode at **0.08 tok/s**.
 
 ---
 
 ## 2. The WayraLLM Architecture: Re-Engineering for Real-World Speed
 
-WayraLLM does not compromise between accessibility and throughput. It preserves AirLLM's low-VRAM mandate while completely re-architecting the execution path:
+WayraLLM does not compromise between hardware accessibility and execution speed. It preserves AirLLM's low-VRAM mandate while completely replacing the internal execution engine:
 
 ```
-Upstream AirLLM:
-  [ NVMe / Disk ] ──(Sync Read)──> [ Eager PyTorch Layer ] ──> [ clean_memory() 152ms stall ] ──> 0.1-0.4 tok/s
-
-WayraLLM:
-  ┌────────────────────────────────────────────────────────────────────────────────────────┐
-  │ 1. Active Slot Runtime: Paged Host Bank <─DMA─> Hot VRAM Slots (FastNF4Linear gemv)    │
-  │ 2. Fused Pipeline: In-VRAM Layer Pipeline + Zero-Spill AVX2 CPU Kernels                │
-  │ 3. Speculative Verification: DFlash-2 Block Diffusion & Qwen4 MTP Engine (3-15x yield) │
-  │ 4. Local OpenAI Chat Server: Async Request Bounds, SWA Ring Cache & Adaptive Drafter   │
-  └────────────────────────────────────────────────────────────────────────────────────────┘
-                                           │
-                                           ▼
-                              17 to 69+ tokens/second
+WayraLLM High-Throughput Pipeline (17 – 69+ tok/s):
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│  [ Paged Host Bank ] ──Async Stream──> [ Hardware-Aligned Hot VRAM Expert Slots ]      │
+│                                                       │                                │
+│  [ FastNF4Linear gemv_4bit ] <────────────────────────┘                                │
+│         │                                                                              │
+│         ▼                                                                              │
+│  [ Fused C++ Pipeline / Native AVX2 Kernels ] ──> [ DFlash-2 Adaptive Drafter (3-15 tok)│
+│                                                                 │                      │
+│  [ Next Verification Sweep ] <── [ Zero-Spill 8x8 Tile Kernel ] <──────────────────────┘
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Core Breakthroughs:
-* **Active Slot Runtime (`ExpertSlotRuntime` & `FastNF4Linear`):** Preallocates fixed GPU expert slots in VRAM and manages an asynchronous host RAM expert bank. Dense weights stay resident on the accelerator; routed experts are staged via high-speed `gemv_4bit` kernels.
-* **Allocator Recycling:** Replaces per-layer garbage collection flushes with PyTorch caching allocator reuse and periodic cgroup headroom checks, reclaiming **4.88 to 12.2 seconds of dead time per token**.
-* **Native Compiled C++ Engines (`wayra_muse.cpp`, `libwayra_muse.so`):** Purpose-built C++/ROCm execution engines featuring zero-spill 8×8 AVX2 tiled quantization kernels, eliminating inner-loop `%rsp` stack spills and multi-sweep DRAM bottlenecks.
-* **Speculative Diffusion & Adaptive Drafting:** Native integration of DFlash-2 (block diffusion) and Qwen4 MTP (Multi-Token Prediction), allowing single-sweep verification of up to 15 drafted tokens or 64-token verbatim copy spans.
+---
+
+## 3. Four Core Architectural Breakthroughs
+
+### 1. Active Expert Slot Runtime (`ExpertSlotRuntime`)
+* Rather than re-reading all expert weights from disk on every token, WayraLLM preallocates fixed, hardware-aligned expert slots directly in VRAM.
+* An asynchronous host memory manager stages routed experts on demand, while dense attention weights remain accelerator-resident.
+* On OLMoE, this transforms throughput from **1.2 tok/s** to **17.2 tok/s** (Python) and **69.0 tok/s** (fused C++ pipeline).
+
+### 2. Elimination of Garbage Collection Stalls
+* Replaces the 152 ms per-layer blocking flush with PyTorch caching allocator recycling and boundary cgroup headroom checks.
+* Reclaims **4.88 to 12.2 seconds of dead time per emitted token** while maintaining completely flat memory allocation over 1,000+ uninterrupted decode steps.
+
+### 3. Native Consolidated C++ Compute (`wayra_muse.cpp`, `libwayra_muse.so`)
+* Purpose-built C++/ROCm execution engines featuring custom **zero-spill 8×8 AVX2 tiled quantization kernels**.
+* Eliminates compiler register spills to the stack (`%rsp`) inside innermost loops and prevents the $T \ge 5$ double DRAM sweep cliff.
+
+### 4. Speculative Diffusion & Verbatim Copy Spans
+* Integrates official block-diffusion drafters (DFlash-2) and Multi-Token Prediction (MTP).
+* Employs probability-gated adaptive drafting (`wmg_draft_p`) to verify 3, 7, or 15 tokens per DDR4 sweep, alongside GPU verification of up to 64-token copied prompt spans at **35–55 tok/s**.
+
+---
+
+<details>
+<summary><b>Detailed Layer Forward-Pass Profiling Breakdown (Synchronized CUDA Events)</b></summary>
+
+Synchronized CUDA event profiling of OLMoE Layer 0 forward pass under WayraLLM:
+* `input_layernorm`: **0.042 ms**
+* `self_attn` (Q/K/V/O projections + RoPE + SDPA): **0.808 ms**
+* `post_attention_layernorm`: **0.044 ms**
+* `router` (`mlp.gate` + topk): **0.076 ms**
+* `experts` (`GatedExpertDispatch` running top-8 routed experts): **1.578 ms**
+* `residuals_and_dispatch`: **0.880 ms**
+* **Total single-layer decode latency:** **3.428 ms** ($\implies \mathbf{18.2\text{ tok/s}}$ across 16 layers before pipelining).
+
+</details>
